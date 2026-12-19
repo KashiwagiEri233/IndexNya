@@ -134,6 +134,10 @@ IndexNya/
 4. 模型文本边生成边写入 SSE；消息落库后发送 `done`，术语和验收信息随后补发。
 5. 生产构建后的静态页面与 API 由同一个 `src/runtime/index.ts` 进程托管。
 
+对话使用 OpenAI Chat Completions 时，服务端通过 `@3yearsz/ai` 和 `@3yearsz/stream` 解析流式响应。工具分片须有非负整数 `index`，并以 `finish_reason=tool_calls` 结束。重复的调用 ID、截断或无法解析为对象的参数会导致请求报错。Anthropic 与 Responses 保留各自的解析流程。
+
+刷题时，`@3yearsz/answer` 负责比较标准答案和用户作答。单选题支持明确的字母、完整选项内容和编号与内容一致的选项。简答只在文本吻合时确认正确。遇到否定、多选、歧义或无参考答案时，本地返回 `null`，不自动按对错计分，保留后续模型点评流程。
+
 ## API 能力
 
 保留原有页面契约，迁移后仍支持：
@@ -147,6 +151,8 @@ IndexNya/
 - `/api/data/export`、`/api/data/import`、`/api/data/export-notes`
 
 ## 模型配置
+
+答疑图片通过 [上传策略](src/lib/image-upload.ts) 预检。聊天选择器和本地接口共用 JPEG、JPG、PNG、WebP、GIF 的 MIME 列表与 10 MiB 上限，无需文件后缀。前端拒绝空文件，本地接口继续检查实际字节数。文件元数据无法证明图片内容有效。
 
 模型在网页左下角「设置」中配置，保存在浏览器 localStorage，不需要 `.env`。支持多个 OpenAI 兼容提供商和模型；图片理解会复用当前选中的模型，因此需要选择支持 vision 输入的模型。
 

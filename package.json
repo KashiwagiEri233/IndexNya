@@ -21,6 +21,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@3yearsz/ai": "file:vendor/3yearsz-ai-0.1.0.tgz",
+    "@3yearsz/answer": "file:vendor/3yearsz-answer-0.1.0.tgz",
+    "@3yearsz/time": "file:vendor/3yearsz-time-0.1.0.tgz",
+    "@3yearsz/media": "file:vendor/3yearsz-media-0.1.0.tgz",
+    "@3yearsz/stream": "file:vendor/3yearsz-stream-0.1.0.tgz",
+    "@3yearsz/content": "file:vendor/3yearsz-content-0.1.0.tgz",
     "@tanstack/react-query": "^5.51.0",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",

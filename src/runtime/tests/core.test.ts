@@ -214,3 +214,50 @@ test("multimodal payload and protocol inference align across OpenAI, Anthropic, 
   assert.match(markdown, /参考网络来源与文档/);
   assert.match(markdown, /\[DeepSeek Vision Docs\]\(https:\/\/api-docs\.deepseek\.com\/zh-cn\/guides\/vision\)/);
 });
+
+test("每日一题跨北京时间零点时切换缓存，进程时区不参与选题", async (t) => {
+  const db = new Database(":memory:");
+  t.after(() => db.close());
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-31T15:59:59.999Z") });
+  const network = t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
+  for (const date of ["2026-12-31", "2027-01-01"]) {
+    db.run("INSERT INTO daily_problem_cache (source, date, payload, created_at) VALUES (?, ?, ?, ?)",
+      ["leetcode", date, JSON.stringify({ title: date }), new Date().toISOString()]);
+  }
+  const read = () => handleApiRequest(request("GET", "/api/daily/problem?source=leetcode"), db);
+  assert.equal(((await read()).json as { title: string }).title, "2026-12-31");
+  t.mock.timers.tick(1);
+  assert.equal(((await read()).json as { title: string }).title, "2027-01-01");
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("刷题不把否定、多选或相反符号误算为答对", () => {
+  const item = { options: ["A. 细胞核", "B. 叶绿体", "C. 核糖体", "D. 线粒体"], answer: "B" };
+  for (const text of ["不是B", "A 或 B", "B. 细胞核", "细胞"]) {
+    assert.equal(gradeAnswer(text, item), null, text);
+  }
+  assert.equal(gradeAnswer("我选B", item), true);
+  assert.equal(gradeAnswer("我的答案：B. 叶绿体", item), true);
+  assert.equal(gradeAnswer("我的答案：A. 细胞核", item), false);
+  assert.equal(gradeAnswer("选择排序", { answer: "B", options: ["A. 排序", "B. 选择排序"] }), true);
+  assert.equal(gradeAnswer("我的答案：叶绿体", { answer: "叶绿体", options: ["叶绿体", "细胞核"] }), true);
+  assert.equal(gradeAnswer("我认为是叶绿体", item), true);
+  assert.equal(gradeAnswer("-1", { answer: "1" }), null);
+});
+
+test("最后一题只在本地可以判定时写入结果和分数", async (t) => {
+  const { createConversation, getLocalStudent, insertMessage } = await import("../repository.ts");
+  const db = new Database(":memory:");
+  t.after(() => db.close());
+  for (const [message, correct] of [["我的答案：B. 叶绿体", true], ["A", false], ["不是B", null]] as const) {
+    const conversation = createConversation(db, getLocalStudent(db).id, "判题回归");
+    const session = newSession("生物");
+    applyToolArgs(session, { total: 1, question: "光合作用", options: ["A. 细胞核", "B. 叶绿体"], answer: "B" });
+    insertMessage(db, { conversationId: conversation.id, role: "assistant", content: "光合作用", meta: { quiz_session: session } });
+    const reply = await handleApiRequest(request("POST", "/api/chat", { conversation_id: conversation.id, message }), db);
+    const summary = (await events(reply)).find(item => item.event === "quiz")?.data;
+    assert.equal(summary.action, "summary");
+    assert.equal(summary.session.items[0].correct, correct);
+    assert.equal(summary.session.score, correct === true ? 1 : 0);
+  }
+});
