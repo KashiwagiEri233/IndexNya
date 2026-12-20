@@ -1,3 +1,4 @@
+import { readSse } from "@3yearsz/stream";
 /** 后端 API 客户端 — 普通 fetch + SSE 流式封装（本地单用户，无需 student_id）。 */
 
 export const API_BASE = "/api";
@@ -418,68 +419,52 @@ export const api = {
     if (!resp.ok || !resp.body) {
       throw new Error(`chat failed: ${resp.status}`);
     }
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const events = buf.split("\n\n");
-      buf = events.pop() || "";
-      for (const ev of events) {
-        const lines = ev.split("\n");
-        let event = "message";
-        let data = "";
-        for (const ln of lines) {
-          if (ln.startsWith("event:")) event = ln.slice(6).trim();
-          else if (ln.startsWith("data:")) data += ln.slice(5).trim();
-        }
-        if (!data) continue;
-        let parsed: any;
-        try {
-          parsed = JSON.parse(data);
-        } catch {
-          continue;
-        }
-        switch (event) {
-          case "meta":
-            handlers.onMeta?.(parsed);
-            break;
-          case "route":
-            handlers.onRoute?.(parsed);
-            break;
-          case "token":
-            handlers.onToken?.(parsed.text);
-            break;
-          case "resource":
-            handlers.onResource?.(parsed);
-            break;
-          case "skill":
-            handlers.onSkill?.(parsed);
-            break;
-          case "quiz":
-            handlers.onQuiz?.(parsed);
-            break;
-          case "terms":
-            handlers.onTerms?.(parsed);
-            break;
-          case "plan":
-            handlers.onPlan?.(parsed);
-            break;
-          case "progress":
-            handlers.onProgress?.(parsed);
-            break;
-          case "acceptance":
-            handlers.onAcceptance?.(parsed);
-            break;
-          case "done":
-            handlers.onDone?.(parsed);
-            break;
-          case "error":
-            handlers.onError?.(parsed.message);
-            break;
-        }
+    for await (const { event, data } of readSse(resp.body, { signal })) {
+      if (!data) continue;
+      let parsed: any;
+      try {
+        parsed = JSON.parse(data);
+      } catch {
+        continue;
+      }
+      if (!parsed || typeof parsed !== "object") continue;
+      switch (event) {
+        case "meta":
+          handlers.onMeta?.(parsed);
+          break;
+        case "route":
+          handlers.onRoute?.(parsed);
+          break;
+        case "token":
+          handlers.onToken?.(parsed.text);
+          break;
+        case "resource":
+          handlers.onResource?.(parsed);
+          break;
+        case "skill":
+          handlers.onSkill?.(parsed);
+          break;
+        case "quiz":
+          handlers.onQuiz?.(parsed);
+          break;
+        case "terms":
+          handlers.onTerms?.(parsed);
+          break;
+        case "plan":
+          handlers.onPlan?.(parsed);
+          break;
+        case "progress":
+          handlers.onProgress?.(parsed);
+          break;
+        case "acceptance":
+          handlers.onAcceptance?.(parsed);
+          break;
+        case "done":
+          handlers.onDone?.(parsed);
+          break;
+        case "error":
+          handlers.onError?.(parsed.message);
+          break;
       }
     }
   },
@@ -508,47 +493,31 @@ export const api = {
       }
       throw new Error(`explore failed: ${resp.status}`);
     }
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const events = buf.split("\n\n");
-      buf = events.pop() || "";
-      for (const ev of events) {
-        const lines = ev.split("\n");
-        let event = "message";
-        let data = "";
-        for (const ln of lines) {
-          if (ln.startsWith("event:")) event = ln.slice(6).trim();
-          else if (ln.startsWith("data:")) data += ln.slice(5).trim();
-        }
-        if (!data) continue;
-        let parsed: any;
-        try {
-          parsed = JSON.parse(data);
-        } catch {
-          continue;
-        }
-        switch (event) {
-          case "meta":
-            handlers.onMeta?.(parsed);
-            break;
-          case "token":
-            handlers.onToken?.(parsed.text);
-            break;
-          case "terms":
-            handlers.onTerms?.(parsed);
-            break;
-          case "done":
-            handlers.onDone?.(parsed);
-            break;
-          case "error":
-            handlers.onError?.(parsed.message);
-            break;
-        }
+    for await (const { event, data } of readSse(resp.body, { signal })) {
+      if (!data) continue;
+      let parsed: any;
+      try {
+        parsed = JSON.parse(data);
+      } catch {
+        continue;
+      }
+      if (!parsed || typeof parsed !== "object") continue;
+      switch (event) {
+        case "meta":
+          handlers.onMeta?.(parsed);
+          break;
+        case "token":
+          handlers.onToken?.(parsed.text);
+          break;
+        case "terms":
+          handlers.onTerms?.(parsed);
+          break;
+        case "done":
+          handlers.onDone?.(parsed);
+          break;
+        case "error":
+          handlers.onError?.(parsed.message);
+          break;
       }
     }
   },

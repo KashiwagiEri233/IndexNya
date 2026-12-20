@@ -1,3 +1,4 @@
+import { imageUpload } from "@/lib/image-upload";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -680,12 +681,11 @@ export default function ChatPage() {
   const [pendingImage, setPendingImage] = useState<File | null>(null);
 
   async function handleImageUpload(file: File) {
-    if (!file.type.startsWith("image/")) {
-      alert("只能上传图片文件");
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      alert("图片不能超过 10MB");
+    const issue = imageUpload.check(file);
+    if (issue) {
+      if (issue === "too_large") alert("图片不能超过 10MB");
+      else if (issue === "empty") alert("图片内容为空");
+      else alert("仅支持 JPG、PNG、WebP 或 GIF 图片");
       return;
     }
     setPendingImage(file);
@@ -1046,7 +1046,7 @@ export default function ChatPage() {
           <input
             ref={fileRef}
             type="file"
-            accept="image/png,image/jpeg,image/jpg,image/webp,image/gif"
+            accept={imageUpload.accept}
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];

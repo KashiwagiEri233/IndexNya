@@ -13,6 +13,8 @@ await build({
   bundle: true,
   platform: "node",
   format: "esm",
+  // Bundled CommonJS dependencies (yaml) require Node builtins from this ESM entry.
+  banner: { js: 'import { createRequire as makeNodeRequire } from "node:module"; const require = makeNodeRequire(import.meta.url);' },
   target: "node22",
   outfile: path.join(root, "dist-server", "index.js"),
   sourcemap: true,

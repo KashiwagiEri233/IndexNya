@@ -1,3 +1,4 @@
+import { judgeText } from "@3yearsz/answer";
 import type { JsonObject } from "./types.ts";
 
 export const SESSION_KEY = "quiz_session";
@@ -163,63 +164,31 @@ export function findAskQuestion(toolCalls: Array<{ name?: string; arguments?: st
   return undefined;
 }
 
-const ANSWER_PREFIX_RE = /^(?:我的答案|我选的|答案|选)[：:\s]*/i;
-const OPTION_PREFIX_RE = /^[A-Da-d][.、)）:\s]\s*/;
-const LETTER_RE = /(?<![A-Za-z])([A-Da-d])(?![A-Za-z])/;
-const ANSWER_LETTER_RE = /^\s*([A-Da-d])\s*[.、)）:\s]/;
-
-function normalizeAnswerText(value: string): string {
-  return (value || "")
-    .trim()
-    .toLowerCase()
-    .replace(ANSWER_PREFIX_RE, "")
-    .replace(OPTION_PREFIX_RE, "")
-    .replace(/[，。！？、；;：:\s\-—~～()（）\[\]【】"'“”‘’]/g, "");
-}
-
-function extractChoiceLetter(value: string): string | undefined {
-  const letter = value.match(LETTER_RE)?.[1]?.toUpperCase();
-  return letter && "ABCD".includes(letter) ? letter : undefined;
-}
+// Only remove an explicit response prefix. Negation, signs and punctuation may
+// be part of an answer, so arbitrary substrings are never enough to score it.
+const ANSWER_PREFIX_RE = /^(?:我的答案是?|我认为是|我选的?|答案是?|选择?(?=[：:\s]|[a-d](?:[.、)）：:\s]|$)))[：:\s]*/iu;
 
 export function gradeAnswer(userText: string, item?: Partial<QuizItem> | null): boolean | null {
   if (!item) return null;
-  const answer = String(item.answer || "").trim();
-  const text = (userText || "").trim();
-  if (!answer || !text) return null;
+  const text = userText.trim();
   const options = Array.isArray(item.options) ? item.options : [];
-  const normalizedAnswer = normalizeAnswerText(answer);
-  const isChoice = options.length > 0 || ANSWER_LETTER_RE.test(answer);
-  const answerLetter = isChoice ? extractChoiceLetter(answer) : undefined;
-
-  if (options.length) {
-    const userNorm = normalizeAnswerText(text);
-    let matched: string | undefined;
-    for (const option of options) {
-      const optionNorm = normalizeAnswerText(String(option));
-      if (userNorm && optionNorm && userNorm === optionNorm) { matched = String(option); break; }
-    }
-    if (!matched) {
-      for (const option of options) {
-        const optionNorm = normalizeAnswerText(String(option));
-        if (userNorm && optionNorm && (optionNorm.includes(userNorm) || userNorm.includes(optionNorm))) { matched = String(option); break; }
-      }
-    }
-    if (matched) {
-      const optionLetter = extractChoiceLetter(matched);
-      if (answerLetter) return optionLetter === answerLetter;
-      if (normalizedAnswer && normalizeAnswerText(matched) === normalizedAnswer) return true;
-      return null;
-    }
-    const userLetter = extractChoiceLetter(text);
-    if (userLetter && answerLetter) return userLetter === answerLetter;
+  const submitted = text.replace(ANSWER_PREFIX_RE, "").replace(/[。！]$/u, "").trim();
+  if (!options.length) {
+    // Open answers can confirm an exact match. Leave other answers for feedback.
+    if (judgeText(item.answer, text, { mode: "open" }) === "correct") return true;
+    return judgeText(item.answer, submitted, { mode: "open" }) === "correct" ? true : null;
   }
-
-  const normalizedText = normalizeAnswerText(text);
-  if (!normalizedText || !normalizedAnswer) return null;
-  if (normalizedText === normalizedAnswer) return true;
-  if (isChoice && (normalizedAnswer.includes(normalizedText) || normalizedText.includes(normalizedAnswer))) return true;
-  return null;
+  // Some providers omit labels. Confirm an exact, unique text match only,
+  // without assigning letters from array positions.
+  if (options.some(option => typeof option !== "string" || !option.trim())) return null;
+  if (options.every(option => !/^[A-D][.、)）：:\s]/i.test(option.trim()))) {
+    const matches = options.filter(option => judgeText(option, submitted, { mode: "open" }) === "correct");
+    return matches.length === 1 && judgeText(item.answer, submitted, { mode: "open" }) === "correct" ? true : null;
+  }
+  const policy = { mode: "choice", options } as const;
+  const direct = judgeText(item.answer, text, policy);
+  const verdict = direct === "unverifiable" ? judgeText(item.answer, submitted, policy) : direct;
+  return verdict === "unverifiable" ? null : verdict === "correct";
 }
 
 export function tryExtractQuestionFromText(text: string): Record<string, unknown> | undefined {
