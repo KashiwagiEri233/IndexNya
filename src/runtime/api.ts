@@ -3,7 +3,8 @@ import { parseJson } from "./db.ts";
 import { HttpError } from "./errors.ts";
 import { streamChat } from "./chat.ts";
 import { streamExplore } from "./hierarchy.ts";
-import { extractText, extractLiteratureTerms, LITERATURE_MAX_SIZE } from "./literature.ts";
+import { literatureError } from "../lib/literature-upload.ts";
+import { extractText, extractLiteratureTerms, LITERATURE_MAX_SIZE, literatureTitle } from "./literature.ts";
 import { understandImage, IMAGE_MAX_SIZE, IMAGE_TYPES } from "./image.ts";
 import { testModel } from "./llm.ts";
 import { deleteSkill, getSkill, installSkillFromZip, listSkills, setSkillEnabled } from "./skills.ts";
@@ -242,9 +243,11 @@ export async function handleApiRequest(request: ApiRequest, db: Database): Promi
     if (parts.length === 1 && method === "GET") return ok(listLiteratures(db, student.id).map((item) => serializeLiterature(item)));
     if (parts.length === 2 && parts[1] === "upload" && method === "POST") {
       const data = await formData(request); const file = data.get("file") as any; if (!file || typeof file.arrayBuffer !== "function") throw new HttpError(400, "请上传文献文件");
+      const issue = literatureError(file);
+      if (issue) throw new HttpError(400, issue);
       const raw = Buffer.from(await file.arrayBuffer()); if (raw.length > LITERATURE_MAX_SIZE) throw new HttpError(400, `文件过大（${Math.floor(raw.length / 1024 / 1024)}MB），上限 10MB`);
       const extracted = extractText(String(file.name || ""), raw); const text = extracted.text.trim(); if (text.length < 20) throw new HttpError(400, "未从文件中提取到文本（扫描版 PDF 不支持），请改用 TXT/Markdown 或直接粘贴");
-      const title = String(file.name || "未命名").replace(/\.[^.]+$/, "").slice(0, 120); return ok(serializeLiterature(insertLiterature(db, { studentId: student.id, title, sourceType: extracted.sourceType, text: text.slice(0, 200_000), terms: [], meta: { chars: text.length } })));
+      const title = literatureTitle(file.name, extracted.text); return ok(serializeLiterature(insertLiterature(db, { studentId: student.id, title, sourceType: extracted.sourceType, text: text.slice(0, 200_000), terms: [], meta: { chars: text.length } })));
     }
     if (parts.length === 3 && parts[2] === "terms" && method === "POST") {
       const id = parseId(parts[1], "literature_id"); const literature = getLiterature(db, id); if (!literature) throw new HttpError(404, "literature not found");

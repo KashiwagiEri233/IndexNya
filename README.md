@@ -188,3 +188,5 @@ npm run build
 ## 开源协议
 
 本项目基于 [GNU General Public License v3.0 (GPLv3)](./LICENSE) 协议开源。
+
+文献导入对选择、拖放和服务端统一执行 10 MiB 预检，支持 PDF、TXT 和 Markdown。Markdown 优先读取有效 YAML 标题，解析失败使用文件名，原文仍按原有规则保存。
