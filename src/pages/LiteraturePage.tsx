@@ -1,3 +1,4 @@
+import { literatureError, literatureUpload } from "../lib/literature-upload";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ScrollText, UploadCloud, FileText, Loader2, Trash2, Wand2, X } from "lucide-react";
@@ -44,6 +45,8 @@ export default function LiteraturePage() {
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     const file = files[0];
+    const issue = literatureError(file);
+    if (issue) return alert(issue);
     setUploading(true);
     try {
       const lit = await api.uploadLiterature(file);
@@ -123,7 +126,7 @@ export default function LiteraturePage() {
         <input
           ref={fileRef}
           type="file"
-          accept=".pdf,.txt,.md,.markdown"
+          accept={literatureUpload.accept}
           className="hidden"
           onChange={(e) => {
             void handleFiles(e.target.files);

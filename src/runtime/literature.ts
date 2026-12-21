@@ -1,9 +1,10 @@
+import { readFrontmatter } from "@3yearsz/content";
 import { spawnSync } from "node:child_process";
 import type { ModelConfig } from "./types.ts";
 import { HttpError } from "./errors.ts";
 import { extractTerms } from "./agents.ts";
 
-export const LITERATURE_MAX_SIZE = 10 * 1024 * 1024;
+export { LITERATURE_MAX_SIZE } from "../lib/literature-upload.ts";
 export const LITERATURE_MAX_TEXT = 200_000;
 const CHUNK_SIZE = 4000;
 const CHUNK_OVERLAP = 300;
@@ -57,6 +58,17 @@ function extractPdfText(raw: Buffer): string {
     // Cross-platform fallback below.
   }
   return fallbackPdfText(raw);
+}
+
+// Keep the stored text intact, including invalid YAML and notes used for citations.
+export function literatureTitle(filename: string, text: string): string {
+  const fallback = filename.replace(/\.[^.]+$/, "") || "未命名";
+  if (/\.(md|markdown)$/i.test(filename)) {
+    const header = readFrontmatter(text);
+    const title = header.scalar("title")?.trim();
+    if (title) return title.slice(0, 120);
+  }
+  return fallback.slice(0, 120);
 }
 
 export function extractText(filename: string, raw: Buffer): { text: string; sourceType: "pdf" | "txt" | "md" } {

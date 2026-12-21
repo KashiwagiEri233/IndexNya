@@ -1,3 +1,4 @@
+import { readChatStream } from "@3yearsz/ai";
 import type { ChatMessage, ModelConfig, MultimodalPart, ToolCall } from "./types.ts";
 
 export interface ChatCompletionOptions {
@@ -518,6 +519,49 @@ function parseSseBlock(block: string): { event?: string; data?: string } | undef
   return { event, data: dataLines.join("\n") };
 }
 
+async function* openAiChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<LlmStreamChunk> {
+  const parts = new Map<number, { id?: string; name: string; arguments: string }>();
+  let terminal: string | null | undefined;
+  try {
+    for await (const chunk of readChatStream(body)) {
+      const choice = chunk.choices[0];
+      if (!choice) continue;
+      const delta = choice.delta;
+      if (delta?.content) yield { type: "token", text: delta.content };
+      for (const call of delta?.tool_calls ?? []) {
+        const part = parts.get(call.index) ?? { id: undefined, name: "", arguments: "" };
+        if (call.id && part.id && part.id !== call.id) throw new LlmError("模型工具调用 ID 发生变化");
+        if (call.id) part.id = call.id;
+        part.name += call.function?.name ?? "";
+        part.arguments += call.function?.arguments ?? "";
+        parts.set(call.index, part);
+      }
+      if (choice.finish_reason) terminal = choice.finish_reason;
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    throw new LlmError("模型流式响应异常，未完成本次请求");
+  }
+
+  // Never pass truncated structured output on to the quiz or planning layer.
+  if (!parts.size && terminal !== "tool_calls") return;
+  if (!parts.size || terminal !== "tool_calls") throw new LlmError("模型工具调用未完整结束");
+  const calls = [...parts].sort(([a], [b]) => a - b).map(([, call]) => call);
+  const ids = new Set<string>();
+  for (const call of calls) {
+    if (call.id) {
+      if (ids.has(call.id)) throw new LlmError("模型工具调用 ID 重复");
+      ids.add(call.id);
+    }
+    let args: unknown;
+    try { args = JSON.parse(call.arguments); } catch { throw new LlmError("模型工具参数不完整"); }
+    if (!call.name.trim() || !args || typeof args !== "object" || Array.isArray(args)) {
+      throw new LlmError("模型工具参数无效");
+    }
+  }
+  yield { type: "tool_calls", calls };
+}
+
 export async function* chatStream(
   model: ModelConfig,
   messages: ChatMessage[],
@@ -530,6 +574,11 @@ export async function* chatStream(
     throw new LlmError(`模型请求失败：${friendlyError(response.status, text)}`, response.status, text);
   }
   if (!response.body) throw new LlmError("模型没有返回可读取的流");
+
+  if (protocol === "openai") {
+    yield* openAiChunks(response.body);
+    return;
+  }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -615,21 +664,6 @@ export async function* chatStream(
         continue;
       }
 
-      // OpenAI
-      const choices = Array.isArray(data.choices) ? data.choices : [];
-      const delta = ((choices[0] as Record<string, unknown> | undefined)?.delta || {}) as Record<string, unknown>;
-      if (typeof delta.content === "string" && delta.content) yield { type: "token", text: delta.content };
-      const calls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
-      for (const raw of calls) {
-        const call = raw as Record<string, unknown>;
-        const index = Number(call.index ?? toolParts.size);
-        const part = toolParts.get(index) || { id: undefined, name: "", arguments: "" };
-        if (call.id) part.id = String(call.id);
-        const fn = (call.function || {}) as Record<string, unknown>;
-        if (fn.name) part.name += String(fn.name);
-        if (fn.arguments) part.arguments += String(fn.arguments);
-        toolParts.set(index, part);
-      }
     }
   };
 

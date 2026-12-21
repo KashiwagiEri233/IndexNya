@@ -1,3 +1,4 @@
+import { readFrontmatter } from "@3yearsz/content";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -65,27 +66,13 @@ function writeSettings(settings: SkillSettings): void {
 }
 
 function parseSkillMarkdown(markdown: string, fallbackName: string): { name: string; title: string; description: string; content: string } {
-  const text = markdown.replace(/^\uFEFF/, "");
-  let name = fallbackName;
-  let title = fallbackName;
-  let description = "";
-  let content = text;
-  if (text.startsWith("---")) {
-    const end = text.indexOf("\n---", 3);
-    if (end >= 0) {
-      const frontmatter = text.slice(3, end).split(/\r?\n/);
-      for (const line of frontmatter) {
-        const match = line.match(/^\s*([\w-]+)\s*:\s*(.*?)\s*$/);
-        if (!match) continue;
-        const value = match[2].replace(/^['"]|['"]$/g, "").trim();
-        if (match[1] === "name" && value) name = value;
-        if (match[1] === "title" && value) title = value;
-        if (match[1] === "description") description = value;
-      }
-      content = text.slice(end + 4).replace(/^\r?\n/, "");
-    }
-  }
-  return { name: safeName(name), title: title || name, description, content: content.trim() };
+  const { scalar, body } = readFrontmatter(markdown);
+  return {
+    name: safeName(scalar("name")?.trim() || fallbackName),
+    title: scalar("title")?.trim() || fallbackName,
+    description: scalar("description")?.trim() ?? "",
+    content: body.trim(),
+  };
 }
 
 function listDirectories(dir: string): string[] {

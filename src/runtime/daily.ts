@@ -2,6 +2,7 @@
  * 每日一题：抓取 LeetCode 中国站与牛客竞赛的每日题目，并提供标签随机推荐。
  * 网络不可用时回退到 SQLite 当日缓存或内置题目，保证离线可用。
  */
+import { dateLabel } from "@3yearsz/time";
 import type { Database } from "./db.ts";
 import { nowIso, parseJson } from "./db.ts";
 import { HttpError } from "./errors.ts";
@@ -113,14 +114,7 @@ const LC_LIST_QUERY = `query problemsetQuestionList($categorySlug: String, $limi
 }`;
 
 export function beijingDate(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const pick = (type: string) => parts.find((item) => item.type === type)?.value || "";
-  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+  return dateLabel(now, "Asia/Shanghai");
 }
 
 function difficultyLabel(value: string | null | undefined): DailyDifficulty {
